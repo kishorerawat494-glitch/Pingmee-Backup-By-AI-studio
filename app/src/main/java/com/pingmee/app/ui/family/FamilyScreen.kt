@@ -1,0 +1,1963 @@
+package com.pingmee.app.ui.family
+
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
+import android.content.ContentResolver
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
+import android.net.Uri
+import android.os.Build
+import android.text.format.DateFormat
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.pingmee.app.PingMeeApp
+import com.pingmee.app.R
+import com.pingmee.app.ui.theme.Glyph
+import com.pingmee.app.ui.theme.PingMeeBrandBar
+import com.pingmee.app.data.AuthManager.VerifiedSession
+import com.pingmee.app.data.FamilyAssignment
+import com.pingmee.app.data.FamilyCompletionMode
+import com.pingmee.app.data.FamilyDelivery
+import com.pingmee.app.data.FamilyDirection
+import com.pingmee.app.data.FamilyGroup
+import com.pingmee.app.data.FamilyMember
+import com.pingmee.app.data.FamilyParticipantSpec
+import com.pingmee.app.data.FamilyRequestRejected
+import com.pingmee.app.data.FamilyRole
+import com.pingmee.app.data.PersonalTaskAnnouncement
+import com.pingmee.app.data.SupabaseHttpException
+import com.pingmee.app.data.SupabaseRpc
+import com.pingmee.app.ui.displayFamilyRelation
+import com.pingmee.app.ui.localizedFamilyRelation
+import com.pingmee.app.ui.localizedMyFamilyRelation
+import com.pingmee.app.ui.reminderLabel
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import java.time.format.TextStyle
+import java.util.Locale
+import java.util.UUID
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private val FAMILY_CODE_PATTERN = Regex("[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{8}")
+private val FAMILY_CODE_STRIP = Regex("[\\s-]+")
+private val FAMILY_RELATIONS = listOf("mother", "father", "daughter", "son", "sister", "brother", "spouse", "friend", "")
+private val REPEAT_RULES = listOf("Once", "Daily", "Weekly", "Monthly", "Yearly")
+private val ANNOUNCEMENT_LANGUAGES = listOf(
+    "ar", "bn", "de", "en", "es", "fa", "fr", "gu", "hi", "id",
+    "it", "ja", "kn", "ko", "ml", "mr", "nl", "pa", "pl", "pt",
+    "ru", "ta", "te", "th", "tr", "uk", "ur", "vi", "zh-CN", "zh-TW",
+)
+
+private val RELATION_ALIASES = mapOf(
+    "father" to listOf("father", "dad", "papa", "baba", "abbu", "pitaji"),
+    "mother" to listOf("mother", "mom", "mummy", "maa", "amma", "ammi"),
+    "spouse" to listOf("spouse", "wife", "husband", "partner"),
+    "brother" to listOf("brother", "bro", "bhaiya", "bhai"),
+    "sister" to listOf("sister", "sis", "didi", "behen"),
+    "son" to listOf("son", "beta"),
+    "daughter" to listOf("daughter", "beti"),
+)
+
+private enum class FamilyForm(val title: Int, val field: Int) {
+    CREATE(R.string.fam_create, R.string.fam_family_name),
+    JOIN_CODE(R.string.fam_join_code, R.string.fam_code),
+    JOIN_INVITE(R.string.fam_join_invite, R.string.fam_token),
+}
+
+private enum class FamilyCodeKind { INVITE, PERMANENT }
+private enum class PendingTaskAction { CANCEL, DONE, DECLINE }
+private enum class DirectionFilter { ALL, RECEIVED, SENT }
+
+private data class FamilyCodeDialogState(val kind: FamilyCodeKind, val code: String)
+
+private data class MultiAssignmentDraft(
+    val id: String,
+    val title: String,
+    val notes: String,
+    val due: Instant,
+    val zone: ZoneId,
+    val repeatRule: String,
+    val announcement: PersonalTaskAnnouncement?,
+    val assigneeIds: List<String>,
+    val notifyIds: List<String>,
+    val completionMode: FamilyCompletionMode,
+)
+
+private data class SmartSuggestion(val member: FamilyMember, val role: FamilyRole)
+
+/**
+ * Groups sent sibling assignments that share a [FamilyAssignment.bundleId] into one UI card
+ * so the sender sees a unified multi-recipient view instead of duplicate rows.
+ */
+private data class FamilyTaskCardModel(
+    val key: String,
+    val primary: FamilyAssignment,
+    val siblings: List<FamilyAssignment>,
+)
+
+private fun normalizeFamilyCode(raw: String): String =
+    raw.replace(FAMILY_CODE_STRIP, "").uppercase(Locale.ROOT)
+
+private fun friendlyZoneShort(zone: ZoneId): String =
+    zone.getDisplayName(TextStyle.SHORT, Locale.getDefault())
+
+private fun differentZoneLabel(zone: ZoneId?, localZone: ZoneId = ZoneId.systemDefault()): String? {
+    if (zone == null || zone == localZone) return null
+    return friendlyZoneShort(zone)
+}
+
+private fun friendlyFamilyError(context: Context, error: Exception): String = when {
+    error is FamilyRequestRejected && error.reason == "try_later" ->
+        "Too many code attempts. Please wait a few minutes and try again."
+    error is FamilyRequestRejected && error.reason == "invite_unavailable" ->
+        "That code or invitation isn't valid anymore. Please check and try again."
+    error is IOException -> "No internet connection. Please check your network and try again."
+    error is SupabaseHttpException && error.status in setOf(400, 404, 422) ->
+        "That code or request isn't valid anymore. Please check and try again."
+    error is SupabaseHttpException && error.status == 409 ->
+        "This reminder was updated elsewhere. Refresh and try again."
+    else -> context.getString(R.string.fam_request_error)
+}
+
+private fun detectMentionedMembers(
+    text: String,
+    members: List<FamilyMember>,
+    selectedAssignees: Set<String>,
+    selectedNotify: Set<String>,
+): List<SmartSuggestion> {
+    val lower = text.lowercase(Locale.ROOT)
+    if (lower.isBlank()) return emptyList()
+    val hits = mutableListOf<Pair<Int, FamilyMember>>()
+    for (member in members) {
+        if (!member.iCanAssign) continue
+        val tokens = buildList {
+            member.displayName.trim().lowercase(Locale.ROOT).takeIf { it.length >= 2 }?.let { full ->
+                add(full)
+                full.split(' ').firstOrNull()?.takeIf { it.length >= 2 }?.let(::add)
+            }
+            member.relation?.lowercase(Locale.ROOT)?.let { rel ->
+                add(rel)
+                RELATION_ALIASES[rel]?.let(::addAll)
+            }
+        }.distinct()
+
+        var bestIndex = Int.MAX_VALUE
+        for (token in tokens) {
+            val match = Regex("\\b${Regex.escape(token)}\\b").find(lower)
+            if (match != null && match.range.first < bestIndex) {
+                bestIndex = match.range.first
+            }
+        }
+        if (bestIndex != Int.MAX_VALUE) {
+            hits.add(bestIndex to member)
+        }
+    }
+    hits.sortBy { it.first }
+
+    val suggestions = mutableListOf<SmartSuggestion>()
+    var hasAssignee = selectedAssignees.isNotEmpty()
+    for ((idx, member) in hits) {
+        if (member.id in selectedAssignees || member.id in selectedNotify) continue
+        val before = lower.substring((idx - 12).coerceAtLeast(0), idx)
+        val isForTarget = Regex("\\b(for|about)\\s*$").containsMatchIn(before)
+        val role = if (isForTarget && hasAssignee) FamilyRole.NOTIFY else FamilyRole.ASSIGNEE
+        if (role == FamilyRole.ASSIGNEE) hasAssignee = true
+        suggestions.add(SmartSuggestion(member, role))
+    }
+    return suggestions
+}
+
+private fun groupAssignmentsForDisplay(items: List<FamilyAssignment>): List<FamilyTaskCardModel> {
+    val result = mutableListOf<FamilyTaskCardModel>()
+    val consumedBundles = mutableSetOf<String>()
+    val byBundle = items
+        .filter { it.direction == FamilyDirection.SENT && it.bundleId != null }
+        .groupBy { it.bundleId!! }
+
+    for (item in items) {
+        if (item.direction == FamilyDirection.SENT && item.bundleId != null) {
+            val bId = item.bundleId
+            if (bId in consumedBundles) continue
+            consumedBundles.add(bId)
+            val group = byBundle[bId].orEmpty()
+            result.add(FamilyTaskCardModel("bundle:$bId", group.first(), group))
+        } else {
+            result.add(FamilyTaskCardModel(item.id, item, listOf(item)))
+        }
+    }
+    return result
+}
+
+@Composable
+private fun FamilyPanel(
+    highlighted: Boolean = false,
+    content: @Composable () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        color = if (highlighted) colors.primary else colors.surface,
+        contentColor = if (highlighted) colors.onPrimary else colors.onSurface,
+        border = if (highlighted) null else BorderStroke(1.dp, colors.outlineVariant),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { content() }
+    }
+}
+
+@Composable
+private fun StatusPill(text: String, containerColor: Color, contentColor: Color) {
+    Surface(shape = RoundedCornerShape(999.dp), color = containerColor, contentColor = contentColor) {
+        Text(
+            text = text,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Medium,
+        )
+    }
+}
+
+@Composable
+private fun MemberHeading(name: String, detail: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.primaryContainer,
+            border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.55f)),
+        ) {
+            Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+                Text(
+                    text = name.take(1).uppercase(Locale.getDefault()),
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                )
+            }
+        }
+        Column(Modifier.weight(1f)) {
+            Text(name, style = MaterialTheme.typography.titleMedium)
+            if (detail.isNotBlank()) {
+                Text(
+                    text = detail,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun FamilyScreen(
+    session: VerifiedSession?,
+    rpc: SupabaseRpc,
+    onSignIn: () -> Unit,
+    onAssignmentsChanged: () -> Unit,
+    onEnableDelivery: () -> Unit,
+    modifier: Modifier = Modifier,
+    pendingFamilyInvite: String? = null,
+    onConsumeFamilyInvite: () -> Unit = {},
+) {
+    if (session == null) {
+        Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            Column(
+                Modifier.widthIn(max = 600.dp).fillMaxWidth().padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    reminderLabel("Family"),
+                    Modifier.semantics { heading() },
+                    style = MaterialTheme.typography.headlineLarge,
+                )
+                FamilyPanel {
+                    Text(stringResource(R.string.fam_share), style = MaterialTheme.typography.titleLarge)
+                    Text(stringResource(R.string.fam_create) + " · " + stringResource(R.string.fam_join_invite))
+                    Button(onClick = onSignIn, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.fam_login))
+                    }
+                }
+            }
+        }
+    } else key(session) {
+        SignedInFamily(
+            session = session,
+            rpc = rpc,
+            onAssignmentsChanged = onAssignmentsChanged,
+            onEnableDelivery = onEnableDelivery,
+            modifier = modifier,
+            pendingFamilyInvite = pendingFamilyInvite,
+            onConsumeFamilyInvite = onConsumeFamilyInvite,
+        )
+    }
+}
+
+@Composable
+private fun SignedInFamily(
+    session: VerifiedSession,
+    rpc: SupabaseRpc,
+    onAssignmentsChanged: () -> Unit,
+    onEnableDelivery: () -> Unit,
+    modifier: Modifier,
+    pendingFamilyInvite: String? = null,
+    onConsumeFamilyInvite: () -> Unit = {},
+) {
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val app = context.applicationContext as PingMeeApp
+    val sync = requireNotNull(app.backend).sync
+    val localZone = remember { ZoneId.systemDefault() }
+
+    val alarms by remember(session) { app.familyAlarms.observe(session.authUserId) }
+        .collectAsStateWithLifecycle(emptyList())
+
+    var groups by remember { mutableStateOf(emptyList<FamilyGroup>()) }
+    var assignments by remember { mutableStateOf(emptyList<FamilyAssignment>()) }
+    var members by remember { mutableStateOf(emptyList<FamilyMember>()) }
+    var group by remember { mutableStateOf<FamilyGroup?>(null) }
+
+    var showPast by rememberSaveable(session.authUserId) { mutableStateOf(false) }
+    var directionFilterName by rememberSaveable(session.authUserId) { mutableStateOf(DirectionFilter.ALL.name) }
+    var now by remember { mutableStateOf(Instant.now()) }
+    var editingId by rememberSaveable(session.authUserId) { mutableStateOf<String?>(null) }
+    var formName by rememberSaveable(session.authUserId) { mutableStateOf<String?>(null) }
+    var prefilledInviteValue by rememberSaveable(session.authUserId) { mutableStateOf<String?>(null) }
+    var composingNew by rememberSaveable(session.authUserId) { mutableStateOf(false) }
+    var preselectedMemberId by rememberSaveable(session.authUserId) { mutableStateOf<String?>(null) }
+    var managing by rememberSaveable(session.authUserId) { mutableStateOf(false) }
+    var historyLimit by rememberSaveable(session.authUserId) { mutableIntStateOf(20) }
+    var pendingActionId by rememberSaveable(session.authUserId) { mutableStateOf<String?>(null) }
+    var pendingActionName by rememberSaveable(session.authUserId) { mutableStateOf<String?>(null) }
+    var coverReloadNonce by remember { mutableIntStateOf(0) }
+    var codeDialog by remember { mutableStateOf<FamilyCodeDialogState?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var problem by remember { mutableStateOf<String?>(null) }
+
+    val form = formName?.let { runCatching { FamilyForm.valueOf(it) }.getOrNull() }
+    val directionFilter = runCatching { DirectionFilter.valueOf(directionFilterName) }.getOrDefault(DirectionFilter.ALL)
+    val editing = editingId?.let { id -> assignments.firstOrNull { it.id == id } }
+    val pendingAction = pendingActionId?.let { id -> assignments.firstOrNull { it.id == id } }
+        ?.let { task ->
+            pendingActionName?.let { name -> runCatching { PendingTaskAction.valueOf(name) }.getOrNull() }
+                ?.let { action -> task to action }
+        }
+
+    suspend fun refresh(preferredGroupId: String? = null) {
+        val latestGroups = rpc.familyGroups(session)
+        val selected = preferredGroupId?.let { target -> latestGroups.firstOrNull { it.id == target } }
+            ?: latestGroups.firstOrNull { it.id == group?.id }
+            ?: latestGroups.firstOrNull()
+        if (selected?.id != group?.id) {
+            codeDialog = null
+            composingNew = false
+            preselectedMemberId = null
+            managing = false
+        }
+        val (latestMembers, latestTasks) = coroutineScope {
+            val membersJob = async { selected?.let { rpc.familyMembers(session, it.id) }.orEmpty() }
+            val tasksJob = async { sync.familyTasks(session) }
+            membersJob.await() to tasksJob.await()
+        }
+        groups = latestGroups
+        assignments = latestTasks
+        members = latestMembers
+        group = selected
+        coverReloadNonce++
+    }
+
+    suspend fun work(action: suspend () -> Unit) {
+        busy = true
+        problem = null
+        try {
+            action()
+        } catch (failure: CancellationException) {
+            throw failure
+        } catch (failure: Exception) {
+            problem = friendlyFamilyError(context, failure)
+        } finally {
+            busy = false
+        }
+    }
+
+    fun launch(action: suspend () -> Unit) {
+        if (!busy) scope.launch { work(action) }
+    }
+
+    LaunchedEffect(Unit) {
+        work { refresh() }
+        sync.familyChanges.collect {
+            if (!busy) work { assignments = sync.familyTasks(session) }
+        }
+    }
+
+    LaunchedEffect(pendingFamilyInvite) {
+        val invite = pendingFamilyInvite?.trim()?.takeIf { it.isNotEmpty() } ?: return@LaunchedEffect
+        val normalized = normalizeFamilyCode(invite)
+        val isCode = normalized.matches(FAMILY_CODE_PATTERN)
+        prefilledInviteValue = if (isCode) normalized else invite
+        formName = if (isCode) FamilyForm.JOIN_CODE.name else FamilyForm.JOIN_INVITE.name
+        onConsumeFamilyInvite()
+    }
+
+    val tasks = remember(assignments, alarms) {
+        val local = alarms.associateBy { it.id }
+        assignments.map { task ->
+            val alarm = local[task.id]?.takeIf { it.revision == task.revision && task.status == "active" }
+            when {
+                alarm == null -> task
+                alarm.done -> task.copy(status = "done")
+                alarm.missed -> task.copy(status = "missed")
+                alarm.notified -> task.copy(status = "delivered", due = Instant.ofEpochMilli(alarm.fireAt))
+                alarm.fireAt != alarm.dueAt -> task.copy(status = "snoozed", due = Instant.ofEpochMilli(alarm.fireAt))
+                else -> task
+            }
+        }.sortedBy { it.due }
+    }
+
+    LaunchedEffect(tasks) {
+        val hasTimedTasks = tasks.any { it.status == "active" || it.status == "snoozed" }
+        if (!hasTimedTasks) return@LaunchedEffect
+        while (true) {
+            now = Instant.now()
+            val next = tasks.firstOrNull { it.due > now }?.due ?: break
+            delay((next.toEpochMilli() - now.toEpochMilli()).coerceIn(1L, 60_000L))
+        }
+    }
+
+    val (upcoming, past) = remember(tasks, now) {
+        tasks.partition { it.upcoming(now) || (it.status == "snoozed" && it.due > now) }
+    }
+    val directionFiltered = remember(upcoming, past, showPast, directionFilter) {
+        val base = if (showPast) past.asReversed() else upcoming
+        when (directionFilter) {
+            DirectionFilter.ALL -> base
+            DirectionFilter.RECEIVED -> base.filter { it.direction == FamilyDirection.RECEIVED }
+            DirectionFilter.SENT -> base.filter { it.direction == FamilyDirection.SENT }
+        }
+    }
+    val groupedCards = remember(directionFiltered) { groupAssignmentsForDisplay(directionFiltered) }
+    val visibleCards = remember(groupedCards, showPast, historyLimit) {
+        if (showPast) groupedCards.take(historyLimit) else groupedCards
+    }
+
+    fun stillActive(task: FamilyAssignment) = upcoming.any {
+        it.id == task.id && it.revision == task.revision && it.upcoming(Instant.now())
+    }
+
+    Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        LazyColumn(
+            modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth(),
+            contentPadding = PaddingValues(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item {
+                PingMeeBrandBar()
+            }
+            item {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        reminderLabel("Family"),
+                        Modifier.weight(1f).semantics { heading() },
+                        style = MaterialTheme.typography.headlineLarge,
+                    )
+                    TextButton(onClick = { launch { refresh(); onAssignmentsChanged() } }, enabled = !busy) {
+                        Text(stringResource(R.string.fam_refresh))
+                    }
+                }
+                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                problem?.let {
+                    Text(
+                        it,
+                        Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+
+            val selected = group
+            if (selected == null && !busy && problem == null) {
+                item {
+                    FamilyPanel {
+                        Text(stringResource(R.string.fam_your_family), style = MaterialTheme.typography.titleLarge)
+                        Text(stringResource(R.string.fam_share), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Button(
+                            onClick = { formName = FamilyForm.CREATE.name },
+                            enabled = !busy,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text(stringResource(R.string.fam_create)) }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = { formName = FamilyForm.JOIN_CODE.name },
+                                enabled = !busy,
+                                modifier = Modifier.weight(1f),
+                            ) { Text(stringResource(R.string.fam_join_code)) }
+                            OutlinedButton(
+                                onClick = { formName = FamilyForm.JOIN_INVITE.name },
+                                enabled = !busy,
+                                modifier = Modifier.weight(1f),
+                            ) { Text(stringResource(R.string.fam_join_invite)) }
+                        }
+                        TextButton(onClick = onEnableDelivery, enabled = !busy) {
+                            Text(stringResource(R.string.fam_enable))
+                        }
+                    }
+                }
+            }
+
+            if (selected != null) {
+                if (groups.size > 1) item {
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        groups.forEach { family ->
+                            FilterChip(
+                                selected = selected.id == family.id,
+                                onClick = {
+                                    launch {
+                                        members = rpc.familyMembers(session, family.id)
+                                        group = family
+                                        managing = false
+                                        codeDialog = null
+                                        coverReloadNonce++
+                                    }
+                                },
+                                label = { Text(family.label) },
+                                enabled = !busy,
+                            )
+                        }
+                    }
+                }
+
+                item {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(22.dp),
+                        color = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                    ) {
+                        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(stringResource(R.string.fam_your_family), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.8f))
+                            Text(selected.label, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                            val count = members.size + 1
+                            val role = if (selected.owner) stringResource(R.string.fam_owner) else stringResource(R.string.fam_member)
+                            Text(
+                                text = stringResource(R.string.fam_members) + " · $count · $role",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.9f),
+                            )
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (members.any { it.iCanAssign }) {
+                                    Button(
+                                        onClick = {
+                                            preselectedMemberId = null
+                                            composingNew = true
+                                        },
+                                        enabled = !busy,
+                                        shape = RoundedCornerShape(999.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = MaterialTheme.colorScheme.onPrimary,
+                                            contentColor = MaterialTheme.colorScheme.primary,
+                                        ),
+                                        modifier = Modifier.weight(1f),
+                                    ) { Text(stringResource(R.string.fam_assign), fontWeight = FontWeight.Bold) }
+                                }
+                                if (selected.owner) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            launch {
+                                                codeDialog = FamilyCodeDialogState(
+                                                    FamilyCodeKind.INVITE,
+                                                    rpc.issueFamilyInvite(session, selected.id),
+                                                )
+                                            }
+                                        },
+                                        enabled = !busy,
+                                        shape = RoundedCornerShape(999.dp),
+                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onPrimary),
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.45f)),
+                                        modifier = Modifier.weight(1f),
+                                    ) { Text(stringResource(R.string.fam_invite)) }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (selected.coverPath != null || selected.owner) {
+                    item(key = "photo:${selected.id}") {
+                        FamilyCover(
+                            group = selected,
+                            session = session,
+                            rpc = rpc,
+                            managing = managing,
+                            reloadNonce = coverReloadNonce,
+                            onSaved = {
+                                val updated = selected.copy(coverPath = "${selected.id}/cover.webp")
+                                groups = groups.map { if (it.id == updated.id) updated else it }
+                                if (group?.id == updated.id) group = updated
+                            },
+                            onDeleted = {
+                                val updated = selected.copy(coverPath = null)
+                                groups = groups.map { if (it.id == updated.id) updated else it }
+                                if (group?.id == updated.id) group = updated
+                            },
+                        )
+                    }
+                }
+
+                item {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            stringResource(R.string.fam_members),
+                            Modifier.weight(1f).semantics { heading() },
+                            style = MaterialTheme.typography.titleLarge,
+                        )
+                        TextButton(onClick = { managing = !managing }, enabled = !busy) {
+                            Text(if (managing) stringResource(R.string.fam_close) else stringResource(R.string.fam_manage))
+                        }
+                    }
+                }
+
+                if (managing) item {
+                    FamilyPanel {
+                        Text(
+                            stringResource(R.string.fam_settings),
+                            Modifier.semantics { heading() },
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        val sharingLocalZone = selected.sharedZone == localZone.id
+                        val localZoneLabel = friendlyZoneShort(localZone)
+                        if (selected.sharedZone != null) {
+                            val sharedDisplay = runCatching { ZoneId.of(selected.sharedZone) }
+                                .map(::friendlyZoneShort)
+                                .getOrDefault(localZoneLabel)
+                            Text(
+                                text = stringResource(R.string.fam_shared_zone, sharedDisplay),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = onEnableDelivery, enabled = !busy) {
+                                Text(stringResource(R.string.fam_enable))
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    launch {
+                                        rpc.shareFamilyZone(session, selected.id, localZone.takeUnless { sharingLocalZone })
+                                        runCatching { refresh() }
+                                    }
+                                },
+                                enabled = !busy,
+                            ) {
+                                Text(
+                                    if (sharingLocalZone) stringResource(R.string.fam_stop_sharing_zone)
+                                    else stringResource(R.string.fam_share_zone, localZoneLabel),
+                                )
+                            }
+                            if (selected.owner) {
+                                OutlinedButton(
+                                    onClick = {
+                                        launch {
+                                            codeDialog = FamilyCodeDialogState(
+                                                FamilyCodeKind.PERMANENT,
+                                                rpc.familyCode(session, selected.id, rotate = false),
+                                            )
+                                        }
+                                    },
+                                    enabled = !busy,
+                                ) { Text(stringResource(R.string.fam_show_code)) }
+                            }
+                        }
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = { formName = FamilyForm.CREATE.name }, enabled = !busy) {
+                                Text(stringResource(R.string.fam_create))
+                            }
+                            TextButton(onClick = { formName = FamilyForm.JOIN_CODE.name }, enabled = !busy) {
+                                Text(stringResource(R.string.fam_join_code))
+                            }
+                            TextButton(onClick = { formName = FamilyForm.JOIN_INVITE.name }, enabled = !busy) {
+                                Text(stringResource(R.string.fam_join_invite))
+                            }
+                        }
+                    }
+                }
+
+                if (members.isEmpty()) {
+                    item {
+                        FamilyPanel {
+                            Text(
+                                stringResource(R.string.fam_no_other_members),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+
+                items(members, key = { "member:${it.id}" }) { member ->
+                    FamilyPanel {
+                        val detail = listOfNotNull(
+                            displayFamilyRelation(context, member.relation),
+                            differentZoneLabel(member.timeZone, localZone),
+                        ).joinToString(" · ")
+                        MemberHeading(member.displayName, detail)
+                        if (member.iCanAssign) {
+                            OutlinedButton(
+                                onClick = {
+                                    preselectedMemberId = member.id
+                                    composingNew = true
+                                },
+                                enabled = !busy,
+                            ) { Text(stringResource(R.string.fam_assign)) }
+                        } else {
+                            StatusPill(
+                                text = stringResource(R.string.fam_blocked),
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        if (managing) {
+                            var choosing by remember { mutableStateOf(false) }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                TextButton(onClick = { choosing = true }, enabled = !busy) {
+                                    Text(
+                                        member.relation?.let { localizedMyFamilyRelation(context, it) }
+                                            ?: stringResource(R.string.fam_relationship),
+                                    )
+                                }
+                                TextButton(
+                                    onClick = {
+                                        launch {
+                                            rpc.familyAssignmentConsent(session, selected.id, member.id, allow = !member.canAssignToMe)
+                                            onAssignmentsChanged()
+                                            runCatching { refresh() }
+                                        }
+                                    },
+                                    enabled = !busy,
+                                ) {
+                                    Text(if (member.canAssignToMe) stringResource(R.string.fam_stop) else stringResource(R.string.fam_allow))
+                                }
+                            }
+                            if (choosing) AlertDialog(
+                                onDismissRequest = { choosing = false },
+                                title = { Text(stringResource(R.string.fam_relation_question, member.displayName)) },
+                                text = {
+                                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                                        FAMILY_RELATIONS.forEach { role ->
+                                            TextButton(onClick = {
+                                                choosing = false
+                                                launch {
+                                                    rpc.setFamilyRelation(session, selected.id, member.id, role)
+                                                    onAssignmentsChanged()
+                                                    runCatching { refresh() }
+                                                }
+                                            }) {
+                                                Text(
+                                                    if (role.isEmpty()) stringResource(R.string.fam_rel_none)
+                                                    else displayFamilyRelation(context, role).orEmpty(),
+                                                )
+                                            }
+                                        }
+                                    }
+                                },
+                                confirmButton = {
+                                    TextButton(onClick = { choosing = false }) { Text(stringResource(R.string.fam_close)) }
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+
+            item {
+                val colors = MaterialTheme.colorScheme
+                val chipColors = FilterChipDefaults.filterChipColors(
+                    containerColor = colors.surface,
+                    labelColor = colors.onSurface,
+                    selectedContainerColor = colors.primary,
+                    selectedLabelColor = colors.onPrimary,
+                )
+                Text(
+                    stringResource(R.string.fam_shared) + if (groups.size > 1) " · " + reminderLabel("All") else "",
+                    Modifier.semantics { heading() },
+                    style = MaterialTheme.typography.titleLarge,
+                )
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = !showPast,
+                        onClick = { showPast = false },
+                        shape = RoundedCornerShape(999.dp),
+                        colors = chipColors,
+                        label = { Text(reminderLabel("Upcoming") + " (${upcoming.size})") },
+                    )
+                    FilterChip(
+                        selected = showPast,
+                        onClick = { showPast = true },
+                        shape = RoundedCornerShape(999.dp),
+                        colors = chipColors,
+                        label = { Text(stringResource(R.string.fam_past) + " (${past.size})") },
+                    )
+                }
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = directionFilter == DirectionFilter.ALL,
+                        onClick = { directionFilterName = DirectionFilter.ALL.name },
+                        shape = RoundedCornerShape(999.dp),
+                        colors = chipColors,
+                        label = { Text(reminderLabel("All")) },
+                    )
+                    FilterChip(
+                        selected = directionFilter == DirectionFilter.RECEIVED,
+                        onClick = { directionFilterName = DirectionFilter.RECEIVED.name },
+                        shape = RoundedCornerShape(999.dp),
+                        colors = chipColors,
+                        label = { Text("Received") },
+                    )
+                    FilterChip(
+                        selected = directionFilter == DirectionFilter.SENT,
+                        onClick = { directionFilterName = DirectionFilter.SENT.name },
+                        shape = RoundedCornerShape(999.dp),
+                        colors = chipColors,
+                        label = { Text(stringResource(R.string.fam_sent)) },
+                    )
+                }
+            }
+
+            if (visibleCards.isEmpty() && !busy && problem == null) item {
+                FamilyPanel {
+                    Text(stringResource(R.string.fam_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+
+            items(visibleCards, key = { it.key }) { card ->
+                FamilyAssignmentCard(
+                    card = card,
+                    busy = busy,
+                    past = showPast,
+                    localZone = localZone,
+                    onEdit = { editingId = card.primary.id },
+                    onAct = { task, action ->
+                        pendingActionId = task.id
+                        pendingActionName = action.name
+                    },
+                )
+            }
+
+            if (showPast && visibleCards.size < groupedCards.size) item {
+                OutlinedButton(
+                    onClick = { historyLimit += 20 },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text(stringResource(R.string.fam_history)) }
+            }
+        }
+    }
+
+    form?.let { input ->
+        LaunchedEffect(input) { problem = null }
+        var value by rememberSaveable(input, prefilledInviteValue) {
+            mutableStateOf(if (input != FamilyForm.CREATE) prefilledInviteValue.orEmpty() else "")
+        }
+        val creating = input == FamilyForm.CREATE
+        val normalized = if (creating) value.trim() else normalizeFamilyCode(value)
+        val valid = if (creating) normalized.isNotEmpty() else normalized.matches(FAMILY_CODE_PATTERN)
+        AlertDialog(
+            onDismissRequest = { if (!busy) { formName = null; prefilledInviteValue = null; problem = null } },
+            title = { Text(stringResource(input.title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = value,
+                        onValueChange = { raw ->
+                            value = if (creating) raw.take(50) else normalizeFamilyCode(raw).take(8)
+                        },
+                        label = { Text(stringResource(input.field)) },
+                        singleLine = true,
+                        enabled = !busy,
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = if (creating) KeyboardCapitalization.Words else KeyboardCapitalization.Characters,
+                            imeAction = ImeAction.Done,
+                        ),
+                        isError = !creating && normalized.length >= 8 && !valid,
+                        supportingText = {
+                            if (!creating) Text("8-character code (spaces and dashes are removed automatically)")
+                        },
+                    )
+                    problem?.let {
+                        Text(
+                            it,
+                            Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        launch {
+                            val createdOrJoinedId = when (input) {
+                                FamilyForm.CREATE -> rpc.createFamilyGroup(session, normalized)
+                                FamilyForm.JOIN_CODE -> rpc.joinByFamilyCode(session, normalized)
+                                FamilyForm.JOIN_INVITE -> rpc.joinByFamilyInvite(session, normalized)
+                            }
+                            formName = null
+                            prefilledInviteValue = null
+                            refresh(preferredGroupId = createdOrJoinedId)
+                        }
+                    },
+                    enabled = !busy && valid,
+                ) { Text(if (creating) stringResource(R.string.fam_create_action) else stringResource(R.string.fam_join)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { formName = null; prefilledInviteValue = null; problem = null }, enabled = !busy) { Text(reminderLabel("Cancel")) }
+            },
+        )
+    }
+
+    codeDialog?.let { activeCode ->
+        var copied by remember(activeCode.code) { mutableStateOf(false) }
+        val isInvite = activeCode.kind == FamilyCodeKind.INVITE
+        val inviteUrl = "https://www.pingmeeapp.in/family/?code=${activeCode.code}"
+        AlertDialog(
+            onDismissRequest = { if (!busy) codeDialog = null },
+            title = { Text(if (isInvite) stringResource(R.string.fam_token) else stringResource(R.string.fam_show_code)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SelectionContainer {
+                        Text(
+                            text = activeCode.code,
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                    SelectionContainer {
+                        Text(
+                            text = inviteUrl,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                clipboard.setText(AnnotatedString(inviteUrl))
+                                copied = true
+                            },
+                            enabled = !busy,
+                            shape = RoundedCornerShape(999.dp),
+                        ) { Text(if (copied) "Link copied" else "Copy link") }
+                        Button(
+                            onClick = {
+                                val shareText = if (isInvite) {
+                                    "Join my family on PingMee with this invite link: $inviteUrl\nInvite code: ${activeCode.code}"
+                                } else {
+                                    "Join my family on PingMee with this family link: $inviteUrl\nFamily code: ${activeCode.code}"
+                                }
+                                val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_TEXT, shareText)
+                                }
+                                context.startActivity(Intent.createChooser(sendIntent, null))
+                            },
+                            enabled = !busy,
+                            shape = RoundedCornerShape(999.dp),
+                        ) { Text("Share link") }
+                    }
+                    problem?.let {
+                        Text(
+                            it,
+                            Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            },
+            dismissButton = {
+                val activeGroup = group
+                if (isInvite && activeGroup != null) {
+                    TextButton(
+                        enabled = !busy,
+                        onClick = {
+                            launch {
+                                rpc.revokeFamilyInvite(session, activeGroup.id, activeCode.code)
+                                codeDialog = null
+                            }
+                        },
+                    ) { Text(stringResource(R.string.fam_revoke)) }
+                } else if (!isInvite && activeGroup?.owner == true) {
+                    TextButton(
+                        enabled = !busy,
+                        onClick = {
+                            launch {
+                                val rotated = rpc.familyCode(session, activeGroup.id, rotate = true)
+                                codeDialog = FamilyCodeDialogState(FamilyCodeKind.PERMANENT, rotated)
+                            }
+                        },
+                    ) { Text("Rotate code") }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { codeDialog = null }, enabled = !busy) { Text(stringResource(R.string.fam_close)) }
+            },
+        )
+    }
+
+    pendingAction?.let { (task, action) ->
+        val current = stillActive(task)
+        val actionLabel = when (action) {
+            PendingTaskAction.DECLINE -> stringResource(R.string.fam_decline)
+            PendingTaskAction.DONE -> stringResource(R.string.fam_done)
+            PendingTaskAction.CANCEL -> stringResource(R.string.fam_cancel)
+        }
+        AlertDialog(
+            onDismissRequest = { if (!busy) { pendingActionId = null; pendingActionName = null } },
+            title = { Text(actionLabel) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(task.title)
+                    if (!current) Text(stringResource(R.string.fam_reminder_changed_past_due))
+                    problem?.let {
+                        Text(
+                            it,
+                            Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        launch {
+                            if (task.direction == FamilyDirection.SENT) {
+                                val targets = if (task.bundleId != null) {
+                                    assignments.filter {
+                                        it.bundleId == task.bundleId && it.direction == FamilyDirection.SENT && it.upcoming(Instant.now())
+                                    }
+                                } else listOf(task)
+                                for (target in targets) {
+                                    rpc.cancelFamilyReminder(session, target)
+                                }
+                            } else {
+                                sync.finishFamilyReminder(session, task, decline = action == PendingTaskAction.DECLINE)
+                            }
+                            val status = when {
+                                task.direction == FamilyDirection.SENT -> "cancelled"
+                                action == PendingTaskAction.DECLINE -> "declined"
+                                else -> "done"
+                            }
+                            assignments = assignments.map {
+                                if (it.id == task.id) it.copy(status = status, revision = task.revision + 1) else it
+                            }
+                            pendingActionId = null
+                            pendingActionName = null
+                            onAssignmentsChanged()
+                            runCatching { refresh() }
+                        }
+                    },
+                    enabled = !busy && current,
+                ) { Text(actionLabel) }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { pendingActionId = null; pendingActionName = null },
+                    enabled = !busy,
+                ) { Text(stringResource(R.string.fam_back)) }
+            },
+        )
+    }
+
+    editing?.let { task ->
+        val current = stillActive(task)
+        FamilyAssignmentEditor(
+            members = members,
+            preselectedMemberId = null,
+            localZone = localZone,
+            busy = busy,
+            problem = problem,
+            onClose = { editingId = null },
+            existing = task,
+            current = current,
+        ) { draft ->
+            launch {
+                val updated = rpc.editFamilyReminder(
+                    session, task, draft.title, draft.notes, draft.due,
+                    draft.zone, announcement = draft.announcement,
+                )
+                assignments = assignments.map { if (it.id == task.id) updated else it }
+                editingId = null
+                onAssignmentsChanged()
+                runCatching { refresh() }
+            }
+        }
+    }
+
+    val activeGroup = group
+    if (composingNew && activeGroup != null) {
+        FamilyAssignmentEditor(
+            members = members,
+            preselectedMemberId = preselectedMemberId,
+            localZone = localZone,
+            busy = busy,
+            problem = problem,
+            onClose = {
+                composingNew = false
+                preselectedMemberId = null
+            },
+        ) { draft ->
+            launch {
+                val latest = rpc.familyMembers(session, activeGroup.id)
+                members = latest
+                val assignableIds = latest.filter { it.iCanAssign }.map { it.id }.toSet()
+                val validAssignees = draft.assigneeIds.filter { it in assignableIds }
+                val validNotifies = draft.notifyIds.filter { it in assignableIds && it !in validAssignees }
+                if (validAssignees.isEmpty() && validNotifies.isEmpty()) {
+                    composingNew = false
+                    preselectedMemberId = null
+                    problem = context.getString(R.string.fam_recipient_changed)
+                    return@launch
+                }
+                if (validAssignees.size == 1 && validNotifies.isEmpty()) {
+                    rpc.assignFamilyReminder(
+                        session, activeGroup.id, validAssignees.first(), draft.id,
+                        draft.title, draft.notes, draft.due, draft.zone, draft.repeatRule, draft.announcement,
+                    )
+                } else {
+                    val specs = buildList {
+                        validAssignees.forEach { memberId ->
+                            add(FamilyParticipantSpec(UUID.randomUUID().toString(), memberId, FamilyRole.ASSIGNEE))
+                        }
+                        validNotifies.forEach { memberId ->
+                            add(FamilyParticipantSpec(UUID.randomUUID().toString(), memberId, FamilyRole.NOTIFY))
+                        }
+                    }
+                    rpc.assignFamilyReminderMulti(
+                        session = session,
+                        groupId = activeGroup.id,
+                        bundleId = draft.id,
+                        participants = specs,
+                        title = draft.title,
+                        notes = draft.notes,
+                        due = draft.due,
+                        zone = draft.zone,
+                        repeatRule = draft.repeatRule,
+                        completionMode = draft.completionMode,
+                        announcement = draft.announcement,
+                    )
+                }
+                composingNew = false
+                preselectedMemberId = null
+                onAssignmentsChanged()
+                runCatching { refresh() }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FamilyAssignmentCard(
+    card: FamilyTaskCardModel,
+    busy: Boolean,
+    past: Boolean,
+    localZone: ZoneId,
+    onEdit: () -> Unit,
+    onAct: (FamilyAssignment, PendingTaskAction) -> Unit,
+) {
+    val task = card.primary
+    val isReceived = task.direction == FamilyDirection.RECEIVED
+    val isHighlighted = isReceived && !past && task.status == "active" && task.role == FamilyRole.ASSIGNEE
+    val colors = MaterialTheme.colorScheme
+    FamilyPanel(highlighted = isHighlighted) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = task.title,
+                modifier = Modifier.weight(1f),
+                style = if (isHighlighted) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
+                fontWeight = if (isHighlighted) FontWeight.Bold else FontWeight.SemiBold,
+            )
+            val badgeText = when {
+                !isReceived -> stringResource(R.string.fam_sent)
+                task.role == FamilyRole.NOTIFY -> "Heads-up"
+                isHighlighted -> "Needs your reply"
+                else -> "Assigned to you"
+            }
+            val badgeContainer = when {
+                isHighlighted -> colors.primaryContainer
+                !isReceived -> colors.primaryContainer
+                task.role == FamilyRole.NOTIFY -> colors.tertiaryContainer
+                else -> colors.secondaryContainer
+            }
+            val badgeContent = when {
+                isHighlighted -> colors.onPrimaryContainer
+                !isReceived -> colors.onPrimaryContainer
+                task.role == FamilyRole.NOTIFY -> colors.onTertiaryContainer
+                else -> colors.onSecondaryContainer
+            }
+            StatusPill(badgeText, badgeContainer, badgeContent)
+        }
+
+        val due = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
+            .format(task.due.atZone(task.timeZone))
+        val scheduleMeta = listOfNotNull(
+            due,
+            differentZoneLabel(task.timeZone, localZone),
+            reminderLabel(task.repeatRule).takeIf { task.repeatRule != "Once" },
+        ).joinToString(" · ")
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Glyph(
+                name = "Events",
+                modifier = Modifier.size(16.dp),
+                color = if (isHighlighted) colors.onPrimary.copy(alpha = 0.85f) else colors.primary,
+            )
+            Text(
+                text = scheduleMeta,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (isHighlighted) colors.onPrimary.copy(alpha = 0.9f) else colors.onSurfaceVariant,
+            )
+        }
+
+        if (isReceived) {
+            val context = LocalContext.current
+            val sender = task.senderName ?: stringResource(R.string.fam_member_default)
+            val relation = localizedFamilyRelation(context, task.senderRelation)
+            Text(
+                text = if (relation != null) stringResource(R.string.fam_from_sender_relation, sender, relation)
+                else stringResource(R.string.fam_from_sender, sender),
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (isHighlighted) colors.onPrimary.copy(alpha = 0.9f) else colors.onSurface,
+            )
+        } else {
+            // Grouped participant pills for sent reminders
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                card.siblings.forEach { sibling ->
+                    val name = sibling.recipientName ?: stringResource(R.string.fam_member_default)
+                    val roleTag = if (sibling.role == FamilyRole.NOTIFY) "Notify" else "Doer"
+                    val stateTag = when {
+                        sibling.status == "done" -> reminderLabel("Done")
+                        sibling.status == "declined" -> stringResource(R.string.fam_status_declined)
+                        sibling.status == "cancelled" -> stringResource(R.string.fam_status_cancelled)
+                        else -> when (sibling.delivery) {
+                            FamilyDelivery.EXACT, FamilyDelivery.SCHEDULED -> stringResource(R.string.fam_delivery_scheduled)
+                            FamilyDelivery.INEXACT -> stringResource(R.string.fam_delivery_inexact)
+                            FamilyDelivery.ALERTS_OFF -> stringResource(R.string.fam_delivery_alerts_off)
+                            FamilyDelivery.OVERDUE -> stringResource(R.string.fam_delivery_overdue)
+                            FamilyDelivery.SYNC_PENDING -> stringResource(R.string.fam_pending)
+                        }
+                    }
+                    val pillContainer = when (sibling.status) {
+                        "done" -> MaterialTheme.colorScheme.secondaryContainer
+                        "declined" -> MaterialTheme.colorScheme.errorContainer
+                        else -> MaterialTheme.colorScheme.surfaceVariant
+                    }
+                    val pillContent = when (sibling.status) {
+                        "done" -> MaterialTheme.colorScheme.onSecondaryContainer
+                        "declined" -> MaterialTheme.colorScheme.onErrorContainer
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                    StatusPill(
+                        text = "$name · $roleTag: $stateTag",
+                        containerColor = pillContainer,
+                        contentColor = pillContent,
+                    )
+                }
+            }
+            if (card.siblings.count { it.role == FamilyRole.ASSIGNEE } >= 2 && !past) {
+                Text(
+                    text = if (task.completionMode == FamilyCompletionMode.ANY_ONE) {
+                        "Anyone completes it"
+                    } else {
+                        "Everyone completes separately"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        val completedBy = card.siblings.firstNotNullOfOrNull { it.completedByName }
+        if (completedBy != null) {
+            StatusPill(
+                text = "Done by $completedBy",
+                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
+        } else if (past || task.status == "snoozed") {
+            val statusText = when (task.status) {
+                "done" -> reminderLabel("Done")
+                "cancelled" -> stringResource(R.string.fam_status_cancelled)
+                "declined" -> stringResource(R.string.fam_status_declined)
+                "missed" -> reminderLabel("Missed")
+                "delivered" -> stringResource(R.string.fam_status_delivered)
+                "snoozed" -> stringResource(if (past) R.string.fam_status_past_due else R.string.fam_status_snoozed)
+                else -> stringResource(R.string.fam_status_past_due)
+            }
+            StatusPill(
+                text = statusText,
+                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        task.announcement?.let {
+            Text(
+                stringResource(R.string.fam_announcement) + " · " + Locale.forLanguageTag(it.languageTag).displayLanguage,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Text(it.text, style = MaterialTheme.typography.bodyMedium)
+        }
+
+        if (task.notes.isNotBlank()) {
+            Text(task.notes, style = MaterialTheme.typography.bodyMedium)
+        }
+
+        if (!past && task.status == "active") {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!isReceived) {
+                    if (card.siblings.size == 1) {
+                        OutlinedButton(
+                            onClick = onEdit,
+                            enabled = !busy,
+                            shape = RoundedCornerShape(999.dp),
+                        ) { Text(stringResource(R.string.fam_edit)) }
+                    }
+                    TextButton(onClick = { onAct(task, PendingTaskAction.CANCEL) }, enabled = !busy) {
+                        Text(stringResource(R.string.fam_cancel))
+                    }
+                } else if (isHighlighted) {
+                    Button(
+                        onClick = { onAct(task, PendingTaskAction.DONE) },
+                        enabled = !busy,
+                        shape = RoundedCornerShape(999.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colors.onPrimary,
+                            contentColor = colors.primary,
+                        ),
+                        modifier = Modifier.weight(1f),
+                    ) { Text(stringResource(R.string.fam_done), fontWeight = FontWeight.Bold) }
+                    OutlinedButton(
+                        onClick = { onAct(task, PendingTaskAction.DECLINE) },
+                        enabled = !busy,
+                        shape = RoundedCornerShape(999.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.onPrimary),
+                        border = BorderStroke(1.dp, colors.onPrimary.copy(alpha = 0.5f)),
+                        modifier = Modifier.weight(1f),
+                    ) { Text(stringResource(R.string.fam_decline)) }
+                } else {
+                    TextButton(onClick = { onAct(task, PendingTaskAction.DONE) }, enabled = !busy) {
+                        Text(if (task.role == FamilyRole.NOTIFY) "Got it" else stringResource(R.string.fam_done))
+                    }
+                    if (task.role == FamilyRole.ASSIGNEE) {
+                        TextButton(onClick = { onAct(task, PendingTaskAction.DECLINE) }, enabled = !busy) {
+                            Text(stringResource(R.string.fam_decline))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FamilyAssignmentEditor(
+    members: List<FamilyMember>,
+    preselectedMemberId: String?,
+    localZone: ZoneId,
+    busy: Boolean,
+    problem: String?,
+    onClose: () -> Unit,
+    existing: FamilyAssignment? = null,
+    current: Boolean = true,
+    onSave: (MultiAssignmentDraft) -> Unit,
+) {
+    val context = LocalContext.current
+    val id = rememberSaveable { existing?.id ?: UUID.randomUUID().toString() }
+    val assignableMembers = remember(members) { members.filter { it.iCanAssign } }
+
+    var selectedAssignees by rememberSaveable(id) {
+        mutableStateOf(
+            if (existing != null) emptyList()
+            else listOfNotNull(preselectedMemberId?.takeIf { mId -> assignableMembers.any { it.id == mId } }),
+        )
+    }
+    var selectedNotify by rememberSaveable(id) { mutableStateOf(emptyList<String>()) }
+    var completionModeName by rememberSaveable(id) { mutableStateOf(FamilyCompletionMode.ANY_ONE.name) }
+    val completionMode = runCatching { FamilyCompletionMode.valueOf(completionModeName) }
+        .getOrDefault(FamilyCompletionMode.ANY_ONE)
+
+    val primaryMember = remember(selectedAssignees, assignableMembers) {
+        selectedAssignees.firstOrNull()?.let { firstId -> assignableMembers.firstOrNull { it.id == firstId } }
+    }
+    val targetZone = existing?.timeZone ?: primaryMember?.timeZone ?: localZone
+    val original = existing?.let { it.due.atZone(it.timeZone) }
+
+    var title by rememberSaveable(id) { mutableStateOf(existing?.title.orEmpty()) }
+    var notes by rememberSaveable(id) { mutableStateOf(existing?.notes.orEmpty()) }
+    var repeatRule by rememberSaveable(id) { mutableStateOf(existing?.repeatRule ?: "Once") }
+    val previous = existing?.announcement
+    val defaultLanguage = context.resources.configuration.locales[0].toLanguageTag()
+    var speech by rememberSaveable(id) { mutableStateOf(previous?.text.orEmpty()) }
+    var language by rememberSaveable(id) { mutableStateOf(previous?.languageTag ?: defaultLanguage) }
+    var languagesOpen by rememberSaveable(id) { mutableStateOf(false) }
+    var dateText by rememberSaveable(id) { mutableStateOf(original?.toLocalDate()?.toString()) }
+    var timeText by rememberSaveable(id) { mutableStateOf(original?.toLocalTime()?.toString()) }
+    val date = dateText?.let(LocalDate::parse)
+    val time = timeText?.let(LocalTime::parse)
+    var invalid by rememberSaveable(id) { mutableStateOf<String?>(null) }
+
+    val smartSuggestions = remember(title, assignableMembers, selectedAssignees, selectedNotify, existing) {
+        if (existing != null) emptyList()
+        else detectMentionedMembers(title, assignableMembers, selectedAssignees.toSet(), selectedNotify.toSet())
+    }
+
+    val colors = MaterialTheme.colorScheme
+    AlertDialog(
+        onDismissRequest = { if (!busy) onClose() },
+        shape = RoundedCornerShape(24.dp),
+        containerColor = colors.surface,
+        title = {
+            Text(
+                text = if (existing == null) stringResource(R.string.fam_assign) else reminderLabel("Edit reminder"),
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+            )
+        },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (!current) Text(
+                    stringResource(R.string.fam_reminder_changed_past_due),
+                    Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    color = MaterialTheme.colorScheme.error,
+                )
+
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it.take(120) },
+                    label = { Text(reminderLabel("Title")) },
+                    placeholder = { Text("e.g., Bring the medicine for Dad") },
+                    enabled = !busy,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = colors.outlineVariant),
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Sentences,
+                        imeAction = ImeAction.Next,
+                    ),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                if (smartSuggestions.isNotEmpty()) {
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        smartSuggestions.forEach { sug ->
+                            val prefix = if (sug.role == FamilyRole.ASSIGNEE) "+ Assign " else "+ Also notify "
+                            FilterChip(
+                                selected = false,
+                                onClick = {
+                                    if (sug.role == FamilyRole.ASSIGNEE) {
+                                        selectedAssignees = (selectedAssignees + sug.member.id).distinct()
+                                        selectedNotify = selectedNotify - sug.member.id
+                                    } else {
+                                        selectedNotify = (selectedNotify + sug.member.id).distinct()
+                                    }
+                                },
+                                label = { Text(prefix + sug.member.displayName) },
+                                enabled = !busy,
+                            )
+                        }
+                    }
+                }
+
+                if (existing == null && assignableMembers.isNotEmpty()) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Assigned to", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+                        if (assignableMembers.size > 1) {
+                            TextButton(
+                                onClick = {
+                                    selectedAssignees = assignableMembers.map { it.id }
+                                    selectedNotify = emptyList()
+                                },
+                                enabled = !busy,
+                            ) { Text("Everyone") }
+                        }
+                    }
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        assignableMembers.forEach { member ->
+                            val selected = member.id in selectedAssignees
+                            val rel = displayFamilyRelation(context, member.relation)
+                            val label = if (rel != null) "${member.displayName} ($rel)" else member.displayName
+                            FilterChip(
+                                selected = selected,
+                                onClick = {
+                                    if (selected) {
+                                        selectedAssignees = selectedAssignees - member.id
+                                    } else {
+                                        selectedAssignees = selectedAssignees + member.id
+                                        selectedNotify = selectedNotify - member.id
+                                    }
+                                },
+                                label = { Text(label) },
+                                enabled = !busy,
+                            )
+                        }
+                    }
+
+                    val notifyCandidates = assignableMembers.filter { it.id !in selectedAssignees }
+                    if (notifyCandidates.isNotEmpty()) {
+                        Text("Also notify (optional)", style = MaterialTheme.typography.labelLarge)
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            notifyCandidates.forEach { member ->
+                                val selected = member.id in selectedNotify
+                                val rel = displayFamilyRelation(context, member.relation)
+                                val label = if (rel != null) "${member.displayName} ($rel)" else member.displayName
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = {
+                                        selectedNotify = if (selected) selectedNotify - member.id else selectedNotify + member.id
+                                    },
+                                    label = { Text(label) },
+                                    enabled = !busy,
+                                )
+                            }
+                        }
+                    }
+
+                    if (selectedAssignees.size >= 2) {
+                        Text("Completion", style = MaterialTheme.typography.labelLarge)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FilterChip(
+                                selected = completionMode == FamilyCompletionMode.ANY_ONE,
+                                onClick = { completionModeName = FamilyCompletionMode.ANY_ONE.name },
+                                label = { Text("Anyone completes") },
+                                enabled = !busy,
+                            )
+                            FilterChip(
+                                selected = completionMode == FamilyCompletionMode.EVERYONE,
+                                onClick = { completionModeName = FamilyCompletionMode.EVERYONE.name },
+                                label = { Text("Everyone completes") },
+                                enabled = !busy,
+                            )
+                        }
+                    }
+                }
+
+                differentZoneLabel(targetZone, localZone)?.let { zoneHint ->
+                    Text(
+                        text = "Scheduled in their local time ($zoneHint)",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val datePrompt = stringResource(R.string.fam_date)
+                    val dateDisplay = date?.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)) ?: datePrompt
+                    OutlinedButton(
+                        onClick = {
+                            val initial = date ?: LocalDate.now(targetZone)
+                            DatePickerDialog(
+                                context,
+                                { _, year, month, day -> dateText = LocalDate.of(year, month + 1, day).toString() },
+                                initial.year, initial.monthValue - 1, initial.dayOfMonth,
+                            ).show()
+                        },
+                        enabled = !busy,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, colors.outlineVariant),
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp).semantics { contentDescription = "$datePrompt · $dateDisplay" },
+                    ) {
+                        Glyph("Events", Modifier.size(18.dp), color = colors.primary)
+                        Spacer(Modifier.width(6.dp))
+                        Text(dateDisplay, maxLines = 1)
+                    }
+
+                    val timePrompt = stringResource(R.string.fam_time)
+                    val timeDisplay = time?.format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)) ?: timePrompt
+                    OutlinedButton(
+                        onClick = {
+                            val initial = time ?: LocalTime.NOON
+                            TimePickerDialog(
+                                context,
+                                { _, hour, minute -> timeText = LocalTime.of(hour, minute).toString() },
+                                initial.hour, initial.minute, DateFormat.is24HourFormat(context),
+                            ).show()
+                        },
+                        enabled = !busy,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, colors.outlineVariant),
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp).semantics { contentDescription = "$timePrompt · $timeDisplay" },
+                    ) {
+                        Glyph("Clock", Modifier.size(18.dp), color = colors.primary)
+                        Spacer(Modifier.width(6.dp))
+                        Text(timeDisplay, maxLines = 1)
+                    }
+                }
+
+                if (existing == null) {
+                    Text(reminderLabel("Repeat"), style = MaterialTheme.typography.labelLarge)
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        REPEAT_RULES.forEach { rule ->
+                            FilterChip(
+                                selected = rule == repeatRule,
+                                onClick = { repeatRule = rule },
+                                label = { Text(reminderLabel(rule)) },
+                                enabled = !busy,
+                            )
+                        }
+                    }
+                } else {
+                    Text(reminderLabel("Repeat") + " · " + reminderLabel(repeatRule))
+                }
+
+                OutlinedTextField(
+                    value = speech,
+                    onValueChange = { speech = it.take(500) },
+                    label = { Text(stringResource(R.string.fam_announcement)) },
+                    placeholder = { Text(stringResource(R.string.fam_use_title)) },
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                    enabled = !busy,
+                )
+                if (speech.isNotBlank()) {
+                    val displayLocale = context.resources.configuration.locales[0]
+                    Box {
+                        TextButton(onClick = { languagesOpen = true }, enabled = !busy) {
+                            Text(
+                                stringResource(R.string.fam_language) + " · " +
+                                    Locale.forLanguageTag(language).getDisplayName(displayLocale),
+                            )
+                        }
+                        DropdownMenu(expanded = languagesOpen, onDismissRequest = { languagesOpen = false }) {
+                            val options = remember(defaultLanguage, previous?.languageTag) {
+                                (listOfNotNull(defaultLanguage, previous?.languageTag) + ANNOUNCEMENT_LANGUAGES).distinct()
+                            }
+                            options.forEach { tag ->
+                                DropdownMenuItem(
+                                    text = { Text(Locale.forLanguageTag(tag).getDisplayName(displayLocale)) },
+                                    onClick = {
+                                        language = tag
+                                        languagesOpen = false
+                                    },
+                                )
+                            }
+                        }
+                    }
+                    TextButton(onClick = { speech = "" }, enabled = !busy) { Text(stringResource(R.string.fam_use_title)) }
+                }
+                if (previous != null && (previous.text != speech || previous.languageTag != language)) {
+                    TextButton(
+                        onClick = { speech = previous.text; language = previous.languageTag },
+                        enabled = !busy,
+                    ) { Text(stringResource(R.string.fam_original)) }
+                }
+                OutlinedTextField(
+                    value = notes,
+                    onValueChange = { notes = it.take(1000) },
+                    label = { Text(reminderLabel("Notes")) },
+                    enabled = !busy,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                )
+                Text(
+                    stringResource(R.string.fam_delivery_pending_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                (invalid ?: problem)?.let {
+                    Text(
+                        it,
+                        Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            val hasTargets = existing != null || selectedAssignees.isNotEmpty() || selectedNotify.isNotEmpty()
+            Button(
+                onClick = {
+                    val day = date
+                    val at = time
+                    if (day == null || at == null) {
+                        invalid = context.getString(R.string.fam_invalid_schedule)
+                        return@Button
+                    }
+                    val local = day.atTime(at)
+                    val offset = targetZone.rules.getValidOffsets(local).singleOrNull()
+                    val due = if (original != null && targetZone == original.zone && local == original.toLocalDateTime()) {
+                        original.toInstant()
+                    } else {
+                        offset?.let(local::toInstant)
+                    }
+                    if (due == null || due <= Instant.now()) {
+                        invalid = context.getString(R.string.fam_invalid_future_time)
+                        return@Button
+                    }
+                    invalid = null
+                    val announcement = speech.trim().takeIf { it.isNotEmpty() }?.let { PersonalTaskAnnouncement(language, it) }
+                    onSave(
+                        MultiAssignmentDraft(
+                            id = id,
+                            title = title.trim(),
+                            notes = notes,
+                            due = due,
+                            zone = targetZone,
+                            repeatRule = repeatRule,
+                            announcement = announcement,
+                            assigneeIds = selectedAssignees,
+                            notifyIds = selectedNotify,
+                            completionMode = completionMode,
+                        ),
+                    )
+                },
+                enabled = current && !busy && title.isNotBlank() && hasTargets,
+                shape = RoundedCornerShape(999.dp),
+            ) { Text(if (existing == null) stringResource(R.string.fam_send) else reminderLabel("Save")) }
+        },
+        dismissButton = {
+            OutlinedButton(
+                onClick = onClose,
+                enabled = !busy,
+                shape = RoundedCornerShape(999.dp),
+            ) { Text(reminderLabel("Cancel")) }
+        },
+    )
+}
+
+@Composable
+private fun FamilyCover(
+    group: FamilyGroup,
+    session: VerifiedSession,
+    rpc: SupabaseRpc,
+    managing: Boolean,
+    reloadNonce: Int,
+    onSaved: () -> Unit,
+    onDeleted: () -> Unit = {},
+) {
+    val resolver = LocalContext.current.contentResolver
+    val scope = rememberCoroutineScope()
+    var image by remember(group.id) { mutableStateOf<Bitmap?>(null) }
+    var busy by remember(group.id) { mutableStateOf(false) }
+    var errorMessage by remember(group.id) { mutableStateOf<String?>(null) }
+    var manualRetry by remember(group.id) { mutableIntStateOf(0) }
+
+    LaunchedEffect(group.id, group.coverPath, reloadNonce, manualRetry) {
+        if (group.coverPath == null) return@LaunchedEffect
+        busy = true
+        errorMessage = null
+        try {
+            val bytes = rpc.familyCover(session, group)
+            image = withContext(Dispatchers.Default) {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                require(bounds.outMimeType == "image/webp" && bounds.outWidth in 1..2048 && bounds.outHeight in 1..2048)
+                requireNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size))
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            errorMessage = "Couldn't load the family photo."
+        } finally {
+            busy = false
+        }
+    }
+
+    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), tonalElevation = 1.dp) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            image?.let {
+                Image(
+                    bitmap = it.asImageBitmap(),
+                    contentDescription = stringResource(R.string.fam_photo),
+                    modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(14.dp)),
+                    contentScale = ContentScale.Crop,
+                )
+            }
+            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            errorMessage?.let { msg ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = msg,
+                        modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    TextButton(onClick = { manualRetry++ }, enabled = !busy) { Text("Retry") }
+                }
+            }
+            if (group.owner) {
+                val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+                    if (uri != null) scope.launch {
+                        busy = true
+                        errorMessage = null
+                        try {
+                            val (bitmap, bytes) = withContext(Dispatchers.IO) { prepareFamilyCover(resolver, uri) }
+                            rpc.familyCover(session, group, bytes)
+                            image = bitmap
+                            onSaved()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: IllegalStateException) {
+                            errorMessage = e.message ?: "This photo is too large. Please pick a smaller image."
+                        } catch (_: Exception) {
+                            errorMessage = "Couldn't upload the family photo. Please try again."
+                        } finally {
+                            busy = false
+                        }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(
+                        enabled = !busy,
+                        onClick = {
+                            picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        },
+                    ) { Text(stringResource(R.string.fam_photo)) }
+                    if (image != null || group.coverPath != null) {
+                        TextButton(
+                            enabled = !busy,
+                            onClick = {
+                                scope.launch {
+                                    busy = true
+                                    errorMessage = null
+                                    try {
+                                        rpc.deleteFamilyCover(session, group)
+                                        image = null
+                                        onDeleted()
+                                    } catch (e: CancellationException) {
+                                        throw e
+                                    } catch (_: Exception) {
+                                        errorMessage = "Couldn't delete the family photo. Please try again."
+                                    } finally {
+                                        busy = false
+                                    }
+                                }
+                            },
+                        ) { Text("Delete photo", color = MaterialTheme.colorScheme.error) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Suppress("DEPRECATION")
+private fun prepareFamilyCover(resolver: ContentResolver, uri: Uri): Pair<Bitmap, ByteArray> {
+    val bitmap = if (Build.VERSION.SDK_INT >= 28) {
+        ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, uri)) { decoder, info, _ ->
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            val scale = maxOf(info.size.width, info.size.height) / 1280.0
+            if (scale > 1) {
+                decoder.setTargetSize(
+                    (info.size.width / scale).toInt().coerceAtLeast(1),
+                    (info.size.height / scale).toInt().coerceAtLeast(1),
+                )
+            }
+        }
+    } else {
+        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+        require(options.outWidth > 0 && options.outHeight > 0)
+        while (maxOf(options.outWidth, options.outHeight) / options.inSampleSize.coerceAtLeast(1) > 1280) {
+            options.inSampleSize = options.inSampleSize.coerceAtLeast(1) * 2
+        }
+        options.inJustDecodeBounds = false
+        requireNotNull(resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) })
+    }
+    val format = if (Build.VERSION.SDK_INT >= 30) Bitmap.CompressFormat.WEBP_LOSSY else Bitmap.CompressFormat.WEBP
+    val output = ByteArrayOutputStream()
+    for (quality in listOf(86, 72, 55, 38)) {
+        output.reset()
+        if (bitmap.compress(format, quality, output) && output.size() in 1..262144) {
+            return bitmap to output.toByteArray()
+        }
+    }
+    error("This photo is too large. Please pick a smaller image.")
+}

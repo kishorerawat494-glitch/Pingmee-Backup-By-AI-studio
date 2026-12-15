@@ -1,0 +1,84 @@
+# Secrets & private build configs
+config/private/
+/app/google-services.json
+keystore.properties
+*.jks
+*.keystore
+.env
+.env.*
+!.env.example
+
+# Releases & build artifacts
+releases/
+*.apk
+*.aab
+/.gradle/
+/build/
+/app/build/
+/local.properties
+
+# Dependencies & OS files
+node_modules/
+dist/
+build/
+*.log
+.DS_Store
+Thumbs.db
+
+# Sensitive files omitted from version control
+**/supabase.properties
+**/local.properties
+**/google-services.json
+**/client_secret*.json
+*.pem
+*.p12
+*.pfx
+
+# Local-only PingMee exports and private setup handoffs
+PingMee Supabase Tables*.xlsx
+PingMee-Release-Passwords.txt
+PingMee - Login Build Setup.txt
+PingMee - Ready to Paste GitHub Value.txt
+
+# Local Kotlin Gradle diagnostics
+/.kotlin/
+
+# Local IDE settings, caches and generated reports
+.idea/
+.vscode/
+.gradle/
+.kotlin/
+out/
+captures/
+*.iml
+__pycache__/
+*.py[cod]
+*.hprof
+*.tmp
+*.bak
+*.orig
+*.swp
+
+# Local signing material and release exports
+*.key
+*.pkcs12
+*.apks
+*.idsig
+*.apk.sha256
+*.aab.sha256
+/PingMee-*.patch
+/PingMee-*.zip
+
+# Private Windows helper distributed through Drive
+/PingMee-Push-Main.bat
+/PingMee-Push.bat
+/PingMee-Push.ps1
+/Frontend_Development/
+/PingMee Website - pingmeeapp.in/
+
+# Supabase CLI local state and private release handoffs
+/supabase/.temp/
+/supabase/.branches/
+/Archive/
+/Released APK/
+/to be deleted/
